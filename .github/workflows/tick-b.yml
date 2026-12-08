@@ -1,0 +1,66 @@
+name: tick-b
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+  schedule:
+    - cron: "0 14 * * *"
+
+concurrency:
+  group: tick-b
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ secrets.SRC_REPO }}
+          token: ${{ secrets.SRC_TOKEN }}
+          fetch-depth: 0
+
+      - name: python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: deps
+        run: pip install -q requests
+
+      - name: run
+        working-directory: apps/b
+        env:
+          IMA_CLIENT_ID: ${{ secrets.IMA_CLIENT_ID }}
+          IMA_API_KEY: ${{ secrets.IMA_API_KEY }}
+          RESULTS_FILE: wy_crawl_results.json
+          DRY_RUN: ${{ inputs.dry_run == 'true' && '1' || '' }}
+        run: python wy_crawl_ima.py
+
+      - name: persist
+        if: always()
+        run: |
+          git config user.name "automation"
+          git config user.email "automation@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "no change"; exit 0; fi
+          git commit -q -m "auto: tick-b $(date -u +%FT%TZ)"
+          for i in 1 2 3 4 5; do
+            git fetch -q origin main
+            git rebase --autostash origin/main >/dev/null 2>&1 || git rebase --abort >/dev/null 2>&1 || true
+            if git push -q origin HEAD:main; then exit 0; fi
+            sleep 6
+          done
+          exit 1

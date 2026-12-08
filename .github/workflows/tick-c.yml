@@ -1,0 +1,68 @@
+name: tick-c
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 1,9,17 * * *"
+
+concurrency:
+  group: tick-c
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TZ: Asia/Shanghai
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ secrets.SRC_REPO }}
+          token: ${{ secrets.SRC_TOKEN }}
+          fetch-depth: 0
+
+      - name: python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: deps
+        run: |
+          python -m pip install --upgrade pip -q
+          pip install -q -r apps/c/requirements.txt
+          python -m playwright install chromium
+
+      - name: run
+        working-directory: apps/c
+        run: |
+          python crawl.py
+          python feed.py
+
+      - name: persist
+        if: always()
+        run: |
+          git config user.name "automation"
+          git config user.email "automation@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "no change"; exit 0; fi
+          git commit -q -m "auto: tick-c $(date -u +%FT%TZ)"
+          for i in 1 2 3 4 5; do
+            git fetch -q origin main
+            git rebase --autostash origin/main >/dev/null 2>&1 || git rebase --abort >/dev/null 2>&1 || true
+            if git push -q origin HEAD:main; then exit 0; fi
+            sleep 6
+          done
+          exit 1
+
+      - name: sync-feed
+        working-directory: apps/c
+        env:
+          FEED_PUSH_TOKEN: ${{ secrets.FEED_PUSH_TOKEN }}
+          FEED_REPO: ${{ secrets.FEED_REPO }}
+        run: python tools/sync_feed.py
