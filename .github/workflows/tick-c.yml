@@ -3,7 +3,7 @@ name: tick-c
 on:
   workflow_dispatch:
   schedule:
-    - cron: "0 1,9,17 * * *"
+    - cron: "0 1 * * *"
 
 concurrency:
   group: tick-c
